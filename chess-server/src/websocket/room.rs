@@ -943,6 +943,13 @@ impl GameRoom {
         self.game_state.read().await.to_fen()
     }
 
+    /// UCI move list from the in-memory move log (e.g. ["h2e2", "h9g7"]),
+    /// used to give the external chess engine full game history.
+    pub async fn move_history_uci(&self) -> Vec<String> {
+        let log = self.move_log.read().await;
+        log.iter().map(|e| e.mv.replace('-', "")).collect()
+    }
+
     /// 检查指定玩家是否在房间内
     pub async fn has_player(&self, user_id: Uuid) -> bool {
         let red = self.red_player.read().await;
@@ -1880,6 +1887,7 @@ mod tests {
                 wins: 0,
                 losses: 0,
                 draws: 0,
+                is_bot: false,
             },
             fen: room.fen().await,
         };

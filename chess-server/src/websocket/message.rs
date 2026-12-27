@@ -117,6 +117,7 @@ pub struct LobbyGameInfo {
     pub move_time_limit: Option<i32>,
     pub byoyomi: Option<i32>,
     pub created_at: String,
+    pub game_mode: String,
 }
 
 #[cfg(test)]

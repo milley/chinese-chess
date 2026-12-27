@@ -50,6 +50,8 @@ pub async fn make_move(
         state.persist_game_end(id, result_str, reason_str, &result.fen).await;
     } else {
         state.game_repo.update_fen(id, &result.fen).await?;
+        // If this is an AI game and it is now the bot's turn, let it move.
+        crate::services::bot_service::schedule_bot_move_if_needed(state.clone(), id).await;
     }
 
     Ok(Json(MakeMoveResponse {

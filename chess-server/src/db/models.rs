@@ -27,6 +27,8 @@ pub struct User {
     pub wins: i32,
     pub losses: i32,
     pub draws: i32,
+    /// True for built-in bot accounts (e.g. ai_bot) that play AI games.
+    pub is_bot: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -50,6 +52,10 @@ pub struct Game {
     pub started_at: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
     pub last_tick_at: Option<DateTime<Utc>>,
+    /// 'pvp' (human vs human) or 'ai' (human vs bot)
+    pub game_mode: String,
+    /// AI difficulty for game_mode = 'ai' ('easy' | 'medium' | 'hard')
+    pub ai_level: Option<String>,
 }
 
 // === 请求 DTO ===
@@ -78,6 +84,12 @@ pub struct CreateGameRequest {
     pub time_control: Option<i32>,     // 局时(秒)
     pub move_time_limit: Option<i32>,  // 步时限(秒)
     pub byoyomi: Option<i32>,          // 读秒(秒)
+    /// When true, create a human-vs-AI game (bot fills the opposite slot immediately)
+    #[serde(default)]
+    pub vs_ai: Option<bool>,
+    /// AI difficulty for vs_ai games: "easy" | "medium" | "hard" (default "medium")
+    #[serde(default)]
+    pub ai_level: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -115,6 +127,9 @@ pub struct UserInfo {
     pub wins: i32,
     pub losses: i32,
     pub draws: i32,
+    /// Whether this user is a bot account
+    #[serde(default)]
+    pub is_bot: bool,
 }
 
 impl From<User> for UserInfo {
@@ -127,6 +142,7 @@ impl From<User> for UserInfo {
             wins: u.wins,
             losses: u.losses,
             draws: u.draws,
+            is_bot: u.is_bot,
         }
     }
 }
@@ -147,6 +163,8 @@ pub struct GameInfo {
     pub red_time: Option<i32>,
     pub black_time: Option<i32>,
     pub created_at: DateTime<Utc>,
+    pub game_mode: String,
+    pub ai_level: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -207,6 +225,7 @@ mod tests {
             wins: 5,
             losses: 3,
             draws: 2,
+            is_bot: false,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };
@@ -248,6 +267,27 @@ mod tests {
         assert!(req.time_control.is_none());
         assert!(req.move_time_limit.is_none());
         assert!(req.byoyomi.is_none());
+    }
+
+    #[test]
+    fn test_create_game_request_deserialize_vs_ai() {
+        let json = r#"{
+            "player_color": "black",
+            "vs_ai": true,
+            "ai_level": "hard"
+        }"#;
+        let req: CreateGameRequest = serde_json::from_str(json).unwrap();
+        assert_eq!(req.vs_ai, Some(true));
+        assert_eq!(req.ai_level.as_deref(), Some("hard"));
+    }
+
+    #[test]
+    fn test_create_game_request_deserialize_without_ai_fields() {
+        // Older clients omit vs_ai / ai_level entirely
+        let json = r#"{"player_color": "red"}"#;
+        let req: CreateGameRequest = serde_json::from_str(json).unwrap();
+        assert!(req.vs_ai.is_none());
+        assert!(req.ai_level.is_none());
     }
 
     #[test]

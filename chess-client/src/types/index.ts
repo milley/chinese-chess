@@ -7,6 +7,7 @@ export interface User {
   wins: number;
   losses: number;
   draws: number;
+  is_bot?: boolean;
 }
 
 // Paginated response wrapper
@@ -56,6 +57,8 @@ export interface Game {
   red_time: number | null;
   black_time: number | null;
   created_at: string;
+  game_mode?: 'pvp' | 'ai';
+  ai_level?: 'easy' | 'medium' | 'hard' | null;
 }
 
 export interface CreateGameRequest {
@@ -63,6 +66,8 @@ export interface CreateGameRequest {
   time_control?: number;
   move_time_limit?: number;
   byoyomi?: number;
+  vs_ai?: boolean;
+  ai_level?: string;
 }
 
 export interface CreateGameResponse {
@@ -158,6 +163,7 @@ export interface LobbyGameInfo {
   move_time_limit: number | null;
   byoyomi: number | null;
   created_at: string;
+  game_mode?: 'pvp' | 'ai';
 }
 
 export interface WsLobbyUpdateMessage {

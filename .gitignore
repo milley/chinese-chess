@@ -28,3 +28,7 @@ Thumbs.db
 # Session logs
 20260619_docker_tips.txt
 20260621_issues.txt
+
+# Pikafish engine (platform-specific local binary + NNUE)
+/pikafish
+/pikafish.nnue

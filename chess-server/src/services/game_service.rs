@@ -4,6 +4,22 @@ use crate::db::models::*;
 use crate::db::repositories::game_repo::GameRepository;
 use crate::error::AppError;
 
+/// Supported AI difficulty levels.
+pub const AI_LEVELS: &[&str] = &["easy", "medium", "hard"];
+/// Default AI difficulty when none is specified.
+pub const DEFAULT_AI_LEVEL: &str = "medium";
+
+/// Validate ai_level from a CreateGameRequest. Defaults to "medium".
+pub fn validate_ai_level(level: Option<&str>) -> Result<&str, AppError> {
+    let level = level.unwrap_or(DEFAULT_AI_LEVEL);
+    if !AI_LEVELS.contains(&level) {
+        return Err(AppError::BadRequest(
+            "ai_level must be 'easy', 'medium', or 'hard'".into(),
+        ));
+    }
+    Ok(level)
+}
+
 /// Validate player_color from a CreateGameRequest.
 /// Returns the validated color string.
 pub fn validate_player_color(color: Option<&str>) -> Result<&str, AppError> {
@@ -18,9 +34,26 @@ pub fn validate_player_color(color: Option<&str>) -> Result<&str, AppError> {
 pub async fn create_game(
     game_repo: &GameRepository,
     creator_id: Uuid,
+    bot_user_id: Option<Uuid>,
     data: &CreateGameRequest,
 ) -> Result<(Game, String), AppError> {
     let color = validate_player_color(data.player_color.as_deref())?;
+    if data.vs_ai.unwrap_or(false) {
+        let bot_id = bot_user_id.ok_or_else(|| {
+            AppError::Internal(anyhow::anyhow!("AI opponent is not configured"))
+        })?;
+        let level = validate_ai_level(data.ai_level.as_deref())?;
+        let game = game_repo.create_ai_game(
+            creator_id,
+            color,
+            bot_id,
+            data.time_control,
+            data.move_time_limit,
+            data.byoyomi,
+            level,
+        ).await?;
+        return Ok((game, color.to_string()));
+    }
     let game = game_repo.create(
         creator_id,
         color,
@@ -58,6 +91,8 @@ pub async fn join_game(
             red_time: game.red_time,
             black_time: game.black_time,
             created_at: game.created_at,
+            game_mode: game.game_mode,
+            ai_level: game.ai_level,
         });
     }
 
@@ -92,6 +127,8 @@ pub async fn join_game(
         red_time: game.red_time,
         black_time: game.black_time,
         created_at: game.created_at,
+        game_mode: game.game_mode,
+        ai_level: game.ai_level,
     })
 }
 
@@ -123,6 +160,7 @@ pub async fn create_rematch(
     game_repo: &GameRepository,
     original_game_id: Uuid,
     requester_id: Uuid,
+    bot_user_id: Option<Uuid>,
 ) -> Result<(Uuid, String), AppError> {
     // Load the original game
     let (game, _red_player, _black_player) = game_repo.find_with_players(original_game_id).await?
@@ -142,6 +180,24 @@ pub async fn create_rematch(
 
     // Swap colors: if requester was red, they are now black (and vice versa)
     let requester_color = if was_red { "black" } else { "red" };
+
+    // AI games: keep the same mode and level, re-seat the bot on the opposite side
+    if game.game_mode == "ai" {
+        let bot_id = bot_user_id.ok_or_else(|| {
+            AppError::Internal(anyhow::anyhow!("AI opponent is not configured"))
+        })?;
+        let level = game.ai_level.as_deref().unwrap_or(DEFAULT_AI_LEVEL);
+        let new_game = game_repo.create_ai_game(
+            requester_id,
+            requester_color,
+            bot_id,
+            game.time_control,
+            game.move_time_limit,
+            game.byoyomi,
+            level,
+        ).await?;
+        return Ok((new_game.id, requester_color.to_string()));
+    }
 
     // Create new game with same time control, requester in swapped color
     let new_game = game_repo.create(
@@ -182,5 +238,27 @@ mod tests {
     #[test]
     fn test_validate_player_color_none_default() {
         assert_eq!(validate_player_color(None).unwrap(), "red");
+    }
+
+    #[test]
+    fn test_validate_ai_level_valid() {
+        assert_eq!(validate_ai_level(Some("easy")).unwrap(), "easy");
+        assert_eq!(validate_ai_level(Some("medium")).unwrap(), "medium");
+        assert_eq!(validate_ai_level(Some("hard")).unwrap(), "hard");
+    }
+
+    #[test]
+    fn test_validate_ai_level_none_defaults_to_medium() {
+        assert_eq!(validate_ai_level(None).unwrap(), "medium");
+    }
+
+    #[test]
+    fn test_validate_ai_level_invalid() {
+        let result = validate_ai_level(Some("impossible"));
+        assert!(result.is_err());
+        match result.unwrap_err() {
+            AppError::BadRequest(msg) => assert!(msg.contains("ai_level")),
+            _ => panic!("Expected BadRequest error"),
+        }
     }
 }

@@ -29,3 +29,7 @@ Thumbs.db
 
 # Test artifacts
 chess-client/tsconfig.tsbuildinfo
+
+# Local Pikafish engine binary + NNUE (platform-specific; built in production image)
+pikafish
+pikafish.nnue

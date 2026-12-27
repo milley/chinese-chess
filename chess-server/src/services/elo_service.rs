@@ -45,8 +45,9 @@ pub async fn finish_game_with_elo(
     }
 
     // 更新 Elo 评分 (within the same transaction)
+    // AI games are casual — do not affect ratings or win/loss stats.
     // Read player data with FOR UPDATE to lock rows and prevent stale reads
-    if let (Some(red_id), Some(black_id)) = (game.red_player_id, game.black_player_id) {
+    if game.game_mode != "ai" && let (Some(red_id), Some(black_id)) = (game.red_player_id, game.black_player_id) {
         let red_user = UserRepository::find_by_id_for_update(&mut *tx, red_id).await?;
         let black_user = UserRepository::find_by_id_for_update(&mut *tx, black_id).await?;
         if let (Some(ru), Some(bu)) = (red_user, black_user) {

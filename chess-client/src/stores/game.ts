@@ -47,7 +47,7 @@ export const useGameStore = defineStore('game', () => {
     }, 5000);
   }
 
-  async function createGame(data: { player_color?: string; time_control?: number; move_time_limit?: number; byoyomi?: number }) {
+  async function createGame(data: { player_color?: string; time_control?: number; move_time_limit?: number; byoyomi?: number; vs_ai?: boolean; ai_level?: string }) {
     const res = await api.createGame(data);
     playerColor.value = res.color as 'red' | 'black';
     await loadGame(res.game_id);

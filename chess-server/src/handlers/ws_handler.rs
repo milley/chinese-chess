@@ -136,6 +136,8 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                                         if let Err(e) = state.game_repo.update_fen(gid, &move_result.fen).await {
                                                             tracing::warn!("Failed to update FEN for game {}: {}", gid, e);
                                                         }
+                                                        // AI game: let the bot reply if it is now its turn.
+                                                        crate::services::bot_service::schedule_bot_move_if_needed(state.clone(), gid).await;
                                                     }
                                                 }
                                                 Err(e) => {
@@ -309,6 +311,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                             } else {
                                                 tracing::info!("[WS JoinGame] user={} opponent_player_id is None, no notification sent", username);
                                             }
+
+                                            // AI games: if it is the bot's turn (bot plays red and moves
+                                            // first, or a room restored after restart), schedule its move.
+                                            crate::services::bot_service::schedule_bot_move_if_needed(state.clone(), gid).await;
                                         }
                                     }
                             }
@@ -341,6 +347,19 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                 if validate_game_id_string(&game_id).is_err() { continue; }
                                 if let Some((user_id, _, _)) = &authenticated_user
                                     && let Ok(gid) = Uuid::parse_str(&game_id) {
+                                        // AI games: the bot cannot answer draw offers — decline immediately.
+                                        let is_ai_game = matches!(
+                                            state.game_repo.find_by_id(gid).await,
+                                            Ok(Some(ref g)) if g.game_mode == "ai"
+                                        );
+                                        if is_ai_game {
+                                            let msg = ServerMessage::DrawResponse {
+                                                game_id: game_id.clone(),
+                                                accepted: false,
+                                            };
+                                            tx.try_send(serde_json::to_string(&msg).unwrap_or_default()).ok();
+                                            continue;
+                                        }
                                         let room = state.room_manager.get_or_create_room(gid).await;
                                         if let Ok(room) = room
                                             && let Err(e) = room.offer_draw(*user_id).await {
@@ -388,6 +407,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                                 move_time_limit: game.move_time_limit,
                                                 byoyomi: game.byoyomi,
                                                 created_at: game.created_at.to_rfc3339(),
+                                                game_mode: game.game_mode,
                                             }
                                         }).collect();
                                         let msg = ServerMessage::LobbyUpdate { games };

@@ -25,6 +25,7 @@ async fn build_lobby_games(state: &AppState) -> Result<Vec<LobbyGameInfo>, AppEr
             move_time_limit: game.move_time_limit,
             byoyomi: game.byoyomi,
             created_at: game.created_at.to_rfc3339(),
+            game_mode: game.game_mode,
         }
     }).collect();
     Ok(games)
@@ -36,7 +37,7 @@ pub async fn create_game(
     State(state): State<AppState>,
     Json(data): Json<CreateGameRequest>,
 ) -> Result<Json<CreateGameResponse>, AppError> {
-    let (game, color) = game_service::create_game(&state.game_repo, auth.user_id, &data).await?;
+    let (game, color) = game_service::create_game(&state.game_repo, auth.user_id, state.bot.bot_user_id(), &data).await?;
 
     // Notify lobby subscribers
     if let Ok(games) = build_lobby_games(&state).await {
@@ -92,6 +93,8 @@ pub async fn get_game(
         red_time: game.red_time,
         black_time: game.black_time,
         created_at: game.created_at,
+        game_mode: game.game_mode,
+        ai_level: game.ai_level,
     }))
 }
 
@@ -128,6 +131,8 @@ pub async fn list_games(
             red_time: game.red_time,
             black_time: game.black_time,
             created_at: game.created_at,
+            game_mode: game.game_mode,
+            ai_level: game.ai_level,
         }
     }).collect();
     Ok(Json(PaginatedResponse { items, total, page, page_size }))
@@ -155,6 +160,7 @@ pub async fn rematch(
         &state.game_repo,
         id,
         auth.user_id,
+        state.bot.bot_user_id(),
     ).await?;
     Ok(Json(RematchResponse {
         game_id: new_game_id,

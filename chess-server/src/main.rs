@@ -15,10 +15,14 @@ use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use axum::http::HeaderValue;
 
+use std::sync::Arc;
+
 use crate::config::AppConfig;
 use crate::db::repositories::game_repo::GameRepository;
 use crate::db::repositories::user_repo::UserRepository;
 use crate::middleware::rate_limit::RateLimitState;
+use crate::services::bot_service::BotService;
+use crate::services::pikafish::{EngineConfig, EnginePool};
 use crate::websocket::manager::RoomManager;
 
 /// 应用共享状态
@@ -32,6 +36,8 @@ pub struct AppState {
     pub ws_rate_limit: RateLimitState,
     /// Database connection pool for health checks and direct queries
     pub pool: sqlx::PgPool,
+    /// AI opponent (bot user + Pikafish engine pool with built-in fallback)
+    pub bot: Arc<BotService>,
 }
 
 impl AppState {
@@ -107,6 +113,20 @@ async fn main() -> anyhow::Result<()> {
     let room_manager = RoomManager::with_repos(game_repo.clone(), user_repo.clone());
     room_manager.start_timeout_checker();
 
+    // Built-in AI opponent: bot account (seeded by migration) + engine pool
+    let bot_user_id = match user_repo.find_bot().await {
+        Ok(Some(user)) => Some(user.id),
+        Ok(None) => {
+            tracing::warn!("No bot user found in database; AI games are disabled");
+            None
+        }
+        Err(e) => {
+            tracing::warn!("Failed to look up bot user: {}; AI games are disabled", e);
+            None
+        }
+    };
+    let bot = Arc::new(BotService::new(bot_user_id, build_engine_pool(&config)));
+
     // WS rate limiter: 30 game-action messages per 10 seconds per user
     let ws_rate_limit = RateLimitState::new(30, 10);
     spawn_rate_limit_cleanup(ws_rate_limit.clone(), 60);
@@ -118,6 +138,7 @@ async fn main() -> anyhow::Result<()> {
         jwt_secret: config.jwt_secret.clone(),
         ws_rate_limit,
         pool: pool.clone(),
+        bot,
     };
 
     // 7. 构建 CORS 层
@@ -224,6 +245,37 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
 
     Ok(())
+}
+
+/// Build the Pikafish engine pool from config. Returns None when no engine
+/// binary is configured or the path does not exist, in which case bot moves
+/// fall back to the built-in Rust AI engine.
+fn build_engine_pool(config: &AppConfig) -> Option<Arc<EnginePool>> {
+    let Some(path) = config.pikafish_path.as_deref() else {
+        tracing::info!("PIKAFISH_PATH not set; bot games will use the built-in AI engine");
+        return None;
+    };
+    if !std::path::Path::new(path).is_file() {
+        tracing::warn!(
+            "PIKAFISH_PATH '{}' not found; bot games will use the built-in AI engine",
+            path
+        );
+        return None;
+    }
+    let engine_config = EngineConfig {
+        path: path.to_string(),
+        eval_file: config.pikafish_evalfile.clone(),
+        threads: config.pikafish_threads,
+        hash_mb: config.pikafish_hash_mb,
+    };
+    tracing::info!(
+        "Pikafish engine configured at {} (pool={}, threads={}, hash={}MB)",
+        path,
+        config.pikafish_pool_size,
+        config.pikafish_threads,
+        config.pikafish_hash_mb
+    );
+    Some(Arc::new(EnginePool::new(engine_config, config.pikafish_pool_size)))
 }
 
 /// Spawn a background task to periodically clean up expired rate limit entries.

@@ -48,6 +48,44 @@ impl GameRepository {
         Ok(game)
     }
 
+    /// Create a human-vs-AI game. The bot immediately occupies the opposite
+    /// slot and the game starts in `playing` status (no waiting phase).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_ai_game(
+        &self,
+        creator_id: Uuid,
+        creator_color: &str,
+        bot_id: Uuid,
+        time_control: Option<i32>,
+        move_time_limit: Option<i32>,
+        byoyomi: Option<i32>,
+        ai_level: &str,
+    ) -> Result<Game> {
+        let red_time = time_control;
+        let black_time = time_control;
+        let (red_player_id, black_player_id) = if creator_color == "black" {
+            (Some(bot_id), Some(creator_id))
+        } else {
+            (Some(creator_id), Some(bot_id))
+        };
+        let game = sqlx::query_as::<_, Game>(
+            "INSERT INTO games (red_player_id, black_player_id, fen, initial_fen, time_control, move_time_limit, byoyomi, red_time, black_time, status, started_at, game_mode, ai_level)              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'playing', NOW(), 'ai', $10) RETURNING *"
+        )
+        .bind(red_player_id)
+        .bind(black_player_id)
+        .bind(INITIAL_FEN)
+        .bind(INITIAL_FEN)
+        .bind(time_control)
+        .bind(move_time_limit)
+        .bind(byoyomi)
+        .bind(red_time)
+        .bind(black_time)
+        .bind(ai_level)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(game)
+    }
+
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Game>> {
         let game = sqlx::query_as::<_, Game>("SELECT * FROM games WHERE id = $1")
             .bind(id)
@@ -147,10 +185,11 @@ impl GameRepository {
                 "SELECT g.id, g.red_player_id, g.black_player_id, g.status, g.result, g.end_reason, \
                  g.fen, g.initial_fen, g.time_control, g.move_time_limit, g.byoyomi, \
                  g.red_time, g.black_time, g.created_at, g.started_at, g.finished_at, g.last_tick_at, \
+                 g.game_mode, g.ai_level, \
                  ru.id as ru_id, ru.username as ru_username, ru.display_name as ru_display_name, \
-                 ru.rating as ru_rating, ru.wins as ru_wins, ru.losses as ru_losses, ru.draws as ru_draws, \
+                 ru.rating as ru_rating, ru.wins as ru_wins, ru.losses as ru_losses, ru.draws as ru_draws, ru.is_bot as ru_is_bot, \
                  bu.id as bu_id, bu.username as bu_username, bu.display_name as bu_display_name, \
-                 bu.rating as bu_rating, bu.wins as bu_wins, bu.losses as bu_losses, bu.draws as bu_draws \
+                 bu.rating as bu_rating, bu.wins as bu_wins, bu.losses as bu_losses, bu.draws as bu_draws, bu.is_bot as bu_is_bot \
                  FROM games g \
                  LEFT JOIN users ru ON g.red_player_id = ru.id \
                  LEFT JOIN users bu ON g.black_player_id = bu.id \
@@ -167,10 +206,11 @@ impl GameRepository {
                 "SELECT g.id, g.red_player_id, g.black_player_id, g.status, g.result, g.end_reason, \
                  g.fen, g.initial_fen, g.time_control, g.move_time_limit, g.byoyomi, \
                  g.red_time, g.black_time, g.created_at, g.started_at, g.finished_at, g.last_tick_at, \
+                 g.game_mode, g.ai_level, \
                  ru.id as ru_id, ru.username as ru_username, ru.display_name as ru_display_name, \
-                 ru.rating as ru_rating, ru.wins as ru_wins, ru.losses as ru_losses, ru.draws as ru_draws, \
+                 ru.rating as ru_rating, ru.wins as ru_wins, ru.losses as ru_losses, ru.draws as ru_draws, ru.is_bot as ru_is_bot, \
                  bu.id as bu_id, bu.username as bu_username, bu.display_name as bu_display_name, \
-                 bu.rating as bu_rating, bu.wins as bu_wins, bu.losses as bu_losses, bu.draws as bu_draws \
+                 bu.rating as bu_rating, bu.wins as bu_wins, bu.losses as bu_losses, bu.draws as bu_draws, bu.is_bot as bu_is_bot \
                  FROM games g \
                  LEFT JOIN users ru ON g.red_player_id = ru.id \
                  LEFT JOIN users bu ON g.black_player_id = bu.id \
@@ -192,10 +232,11 @@ impl GameRepository {
             "SELECT g.id, g.red_player_id, g.black_player_id, g.status, g.result, g.end_reason, \
              g.fen, g.initial_fen, g.time_control, g.move_time_limit, g.byoyomi, \
              g.red_time, g.black_time, g.created_at, g.started_at, g.finished_at, g.last_tick_at, \
+                 g.game_mode, g.ai_level, \
              ru.id as ru_id, ru.username as ru_username, ru.display_name as ru_display_name, \
-             ru.rating as ru_rating, ru.wins as ru_wins, ru.losses as ru_losses, ru.draws as ru_draws, \
+             ru.rating as ru_rating, ru.wins as ru_wins, ru.losses as ru_losses, ru.draws as ru_draws, ru.is_bot as ru_is_bot, \
              bu.id as bu_id, bu.username as bu_username, bu.display_name as bu_display_name, \
-             bu.rating as bu_rating, bu.wins as bu_wins, bu.losses as bu_losses, bu.draws as bu_draws \
+             bu.rating as bu_rating, bu.wins as bu_wins, bu.losses as bu_losses, bu.draws as bu_draws, bu.is_bot as bu_is_bot \
              FROM games g \
              LEFT JOIN users ru ON g.red_player_id = ru.id \
              LEFT JOIN users bu ON g.black_player_id = bu.id \
@@ -342,6 +383,8 @@ fn row_to_game_with_players(row: &sqlx::postgres::PgRow) -> (Game, Option<UserIn
         started_at: row.get("started_at"),
         finished_at: row.get("finished_at"),
         last_tick_at: row.get("last_tick_at"),
+        game_mode: row.get("game_mode"),
+        ai_level: row.get("ai_level"),
     };
 
     let red_player = row.get::<Option<Uuid>, _>("ru_id").map(|_| UserInfo {
@@ -352,6 +395,7 @@ fn row_to_game_with_players(row: &sqlx::postgres::PgRow) -> (Game, Option<UserIn
         wins: row.get("ru_wins"),
         losses: row.get("ru_losses"),
         draws: row.get("ru_draws"),
+        is_bot: row.get("ru_is_bot"),
     });
 
     let black_player = row.get::<Option<Uuid>, _>("bu_id").map(|_| UserInfo {
@@ -362,6 +406,7 @@ fn row_to_game_with_players(row: &sqlx::postgres::PgRow) -> (Game, Option<UserIn
         wins: row.get("bu_wins"),
         losses: row.get("bu_losses"),
         draws: row.get("bu_draws"),
+        is_bot: row.get("bu_is_bot"),
     });
 
     (game, red_player, black_player)

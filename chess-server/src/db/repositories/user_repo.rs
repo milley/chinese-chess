@@ -34,6 +34,16 @@ impl UserRepository {
         Ok(user)
     }
 
+    /// Find the built-in bot account used as the AI opponent in AI games.
+    pub async fn find_bot(&self) -> Result<Option<User>> {
+        let user = sqlx::query_as::<_, User>(
+            "SELECT * FROM users WHERE is_bot = TRUE ORDER BY created_at ASC LIMIT 1"
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(user)
+    }
+
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<User>> {
         let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
             .bind(id)

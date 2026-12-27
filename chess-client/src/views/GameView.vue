@@ -26,6 +26,9 @@
       <!-- 信息面板 -->
       <div class="card" style="flex: 1; min-width: 200px;">
         <h3 style="margin-bottom: 12px;">对局信息</h3>
+        <div v-if="gameStore.currentGame?.game_mode === 'ai'" style="font-size: 13px; color: #666; margin-bottom: 8px;">
+          人机对战 · 难度：{{ formatAiLevel(gameStore.currentGame?.ai_level) }}
+        </div>
 
         <!-- 计时器 -->
         <div style="display: flex; justify-content: space-between; margin-bottom: 16px;">
@@ -73,7 +76,7 @@
         <!-- 操作按钮 -->
         <div v-if="gameStore.currentGame?.status === 'playing' && !gameStore.isSpectator" style="display: flex; gap: 8px;">
           <button class="btn btn-danger" @click="gameStore.resign()">认输</button>
-          <button class="btn btn-secondary" @click="gameStore.offerDraw()" :disabled="gameStore.drawOffered">
+          <button v-if="gameStore.currentGame?.game_mode !== 'ai'" class="btn btn-secondary" @click="gameStore.offerDraw()" :disabled="gameStore.drawOffered">
             {{ gameStore.drawOfferedByMe ? '已提议和棋' : '提议和棋' }}
           </button>
         </div>
@@ -103,6 +106,15 @@ function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function formatAiLevel(level: string | null | undefined): string {
+  switch (level) {
+    case 'easy': return '简单';
+    case 'hard': return '困难';
+    case 'medium':
+    default: return '中等';
+  }
 }
 
 function formatResult(result: string | null | undefined): string {
