@@ -1,0 +1,31 @@
+# Build artifacts
+target/
+chess-client/dist/
+chess-client/node_modules/
+chess-client/.vite/
+
+# Environment and secrets
+.env
+.env.local
+**/.env
+**/.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# SQLx offline data (not needed - runtime queries only)
+.sqlx/
+
+# Test artifacts
+chess-client/tsconfig.tsbuildinfo
